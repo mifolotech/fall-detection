@@ -59,13 +59,47 @@ pip install mediapipe opencv-python
 
 ## Usage
 
+**Live webcam:**
+
 ```bash
 python fall_detection.py
 ```
 
+**Recorded video** (the annotated result is saved to `outputs/<name>_result.mp4`):
+
+```bash
+python fall_detection.py --video videos/fall-05-cam0.mp4
+```
+
+Useful options: `--output file.mp4`, `--no-display` (process without a window), `--credit "text"` (caption at the bottom), `--crop {auto,none,left,right}`.
+
 - **Green — Standing:** person is upright
-- **Red — FALL DETECTED:** person is horizontal or has collapsed
+- **Orange — Possible fall:** torso angle above threshold, confirmation in progress
+- **Red — FALL DETECTED:** angle above threshold for 15 consecutive frames
 - Press **Q** to quit
+
+---
+
+## Evaluation on the UR Fall Detection Dataset
+
+The detector was tested on videos from the [UR Fall Detection Dataset](https://fenix.ur.edu.pl/~mkepski/ds/uf.html) (front camera `cam0`). These videos place the depth map and the RGB image side by side; `--crop auto` keeps only the RGB half.
+
+```bash
+mkdir videos
+curl -L -o videos/fall-05-cam0.mp4 https://fenix.ur.edu.pl/~mkepski/ds/data/fall-05-cam0.mp4
+python fall_detection.py --video videos/fall-05-cam0.mp4
+```
+
+| Video | Expected | Result |
+|---|---|---|
+| adl-01, adl-02 (normal activity) | no alarm | ✅ no alarm |
+| fall-02, fall-04, fall-05 | fall | ✅ detected |
+| fall-01 | fall | ❌ missed — person leaves the frame while falling |
+| fall-03 | fall | ❌ missed — falls toward the camera, torso stays vertical in the image |
+
+The two misses show the limits of a single 2D torso angle: falls along the camera axis and partial occlusion.
+
+Dataset: B. Kwolek, M. Kepski, _Human fall detection on embedded platform using depth maps and wireless accelerometer_, Computer Methods and Programs in Biomedicine, 117(3), 2014 — CC BY-NC-SA 4.0, non-commercial academic use.
 
 ---
 
