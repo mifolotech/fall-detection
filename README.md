@@ -33,10 +33,10 @@ Webcam Input
 MediaPipe Pose Landmarker (TFLite, CPU)
 │
 ▼
-Keypoint Extraction (shoulders, hips, ankles)
+Keypoint Extraction (shoulders, hips)
 │
 ▼
-Fall Detection Logic (vertical ratio threshold)
+Fall Detection Logic (torso angle > 60° for 15 consecutive frames)
 │
 ▼
 Real-time Display (OpenCV) + Status Overlay
