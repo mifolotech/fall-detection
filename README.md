@@ -18,7 +18,10 @@ This project explores a local, on-device alternative: detecting falls in real ti
 
 - **Pose Estimation:** MediaPipe Pose Landmarker (Lite model) detects 33 body keypoints per frame
 - **Torso Angle:** Computes the angle between the shoulder midpoint and hip midpoint relative to the vertical axis. A standing person has an angle near 0°; a fallen person exceeds 60°
-- **Multi-frame Confirmation:** A fall is confirmed only after 15 consecutive frames above the threshold (~0.5 seconds), eliminating false positives from momentary bending
+- **Body Shape (V2):** Width/height ratio of the skeleton's bounding box. A lying body is wider than tall, even when the torso looks vertical because the body lies along the camera axis
+- **Fall Speed (V2):** A lying posture only counts if it follows a sudden motion (fast hip drop or fast torso tilt within 1 s), so slowly bending or lying down is ignored
+- **Lost Person (V2):** If the person leaves the frame right after a sudden motion or during a fall in progress, the missing frames still count toward confirmation
+- **Multi-frame Confirmation:** A fall is confirmed only after 15 consecutive frames in a lying posture (~0.5 seconds)
 - **Fall Logging:** Every confirmed fall is automatically recorded in `fall_log.csv` with a timestamp
 - **Inference:** Runs on CPU via TensorFlow Lite (embedded in MediaPipe) — no GPU required
 - **Privacy:** All processing is local. No frames or keypoints are transmitted externally
@@ -33,10 +36,12 @@ Webcam Input
 MediaPipe Pose Landmarker (TFLite, CPU)
 │
 ▼
-Keypoint Extraction (shoulders, hips)
+Keypoint Extraction (33 keypoints)
 │
 ▼
-Fall Detection Logic (torso angle > 60° for 15 consecutive frames)
+Fall Detection Logic — fall_logic.py
+  V1: torso angle > 60° for 15 consecutive frames
+  V2: (torso angle > 60° or body W/H > 1.0) after a sudden motion, for 15 frames
 │
 ▼
 Real-time Display (OpenCV) + Status Overlay
@@ -71,11 +76,11 @@ python fall_detection.py
 python fall_detection.py --video videos/fall-05-cam0.mp4
 ```
 
-Useful options: `--output file.mp4`, `--no-display` (process without a window), `--credit "text"` (caption at the bottom), `--crop {auto,none,left,right}`.
+Useful options: `--version {v1,v2}` (default `v2`), `--output file.mp4`, `--no-display` (process without a window), `--credit "text"` (caption at the bottom), `--crop {auto,none,left,right}`.
 
 - **Green — Standing:** person is upright
-- **Orange — Possible fall:** torso angle above threshold, confirmation in progress
-- **Red — FALL DETECTED:** angle above threshold for 15 consecutive frames
+- **Orange — Possible fall:** lying posture detected, confirmation in progress
+- **Red — FALL DETECTED:** lying posture for 15 consecutive frames
 - Press **Q** to quit
 
 ---
@@ -84,20 +89,32 @@ Useful options: `--output file.mp4`, `--no-display` (process without a window), 
 
 The detector was tested on videos from the [UR Fall Detection Dataset](https://fenix.ur.edu.pl/~mkepski/ds/uf.html) (front camera `cam0`). These videos place the depth map and the RGB image side by side; `--crop auto` keeps only the RGB half.
 
+The full dataset was used: **30 falls** and **40 activities of daily living** (walking, sitting, bending, picking up objects, lying on a bed…).
+
 ```bash
-mkdir videos
-curl -L -o videos/fall-05-cam0.mp4 https://fenix.ur.edu.pl/~mkepski/ds/data/fall-05-cam0.mp4
-python fall_detection.py --video videos/fall-05-cam0.mp4
+# download the 70 cam0 videos into videos/ (fall-01..30, adl-01..40), then:
+python evaluate.py   # V1 and V2 on every video -> outputs/evaluation.csv
+python tune.py       # honest score of V2 (cross-validation)
 ```
 
-| Video | Expected | Result |
-|---|---|---|
-| adl-01, adl-02 (normal activity) | no alarm | ✅ no alarm |
-| fall-02, fall-04, fall-05 | fall | ✅ detected |
-| fall-01 | fall | ❌ missed — person leaves the frame while falling |
-| fall-03 | fall | ❌ missed — falls toward the camera, torso stays vertical in the image |
+### Results (blind test)
 
-The two misses show the limits of a single 2D torso angle: falls along the camera axis and partial occlusion.
+V2 parameters were tuned on the same dataset, so a score computed on all 70 videos would be optimistic. The honest score comes from **2-fold cross-validation**: tune on odd-numbered videos and test on even ones, then the reverse. Every video is tested once, with parameters chosen without it.
+
+| | V1 (angle only) | V2 (angle + shape + speed) |
+|---|---|---|
+| Falls detected (recall) | 18/30 — 60.0% | **21/30 — 70.0%** |
+| False alarms | 15/40 | 16/40 |
+| Precision | 54.5% | 56.8% |
+| F1-score | 57.1% | **62.7%** |
+| CPU inference | ~25–35 ms/frame (~30 FPS), laptop CPU, no GPU | |
+
+**What V2 fixed:** falls where the person leaves the frame while falling (e.g. `fall-01`), and some falls where the torso looks vertical but the body lies on the floor.
+
+**What is still wrong — the next challenge:**
+- **False alarms stay high (~40%).** Bending deeply, crouching, crawling or lying down on a bed look like a fall to a single 2D camera, and some of these movements are fast.
+- **Falls along the camera axis** (e.g. `fall-03`): in a flat 2D image, the torso can still look upright.
+- **Small dataset:** with 35 videos per fold, results vary a lot from one split to the other. The numbers are indicative, not definitive.
 
 Dataset: B. Kwolek, M. Kepski, _Human fall detection on embedded platform using depth maps and wireless accelerometer_, Computer Methods and Programs in Biomedicine, 117(3), 2014 — CC BY-NC-SA 4.0, non-commercial academic use.
 
@@ -105,8 +122,9 @@ Dataset: B. Kwolek, M. Kepski, _Human fall detection on embedded platform using 
 
 ## Current Limitations & Future Work
 
-- Angle threshold fixed at 60°: works well in controlled environments, sensitive to camera angle and distance
-- Next steps: adaptive threshold calibration per user, multi-person detection, alert system (sound/notification)
+- Single 2D camera: no depth information, sensitive to camera angle and distance; works best with a front or side view, not a ceiling camera
+- Hand-tuned rules: false alarms on bending, crouching and lying down remain the main weakness
+- Next steps: a small learned classifier on keypoint sequences, adaptive calibration per user, multi-person detection, alert system (notification to a relative)
 - Long-term goal: deploy on Raspberry Pi 4 for real smart home scenarios with always-on monitoring
 
 ---

@@ -7,9 +7,10 @@ from datetime import datetime
 
 import cv2
 import mediapipe as mp
-import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
+
+import fall_logic
 
 # ─── Arguments ──────────────────────────────────────────────────────────────
 # Sans argument : webcam en direct (comportement d'origine).
@@ -25,6 +26,8 @@ parser.add_argument("--crop", choices=["auto", "none", "left", "right"], default
 parser.add_argument("--width", type=int, default=960,
                     help="Largeur de l'affichage et de la vidéo de sortie (défaut : 960).")
 parser.add_argument("--credit", help="Texte de crédit affiché en bas de la vidéo.")
+parser.add_argument("--version", choices=["v1", "v2"], default="v2",
+                    help="v1 : angle seul (baseline) ; v2 : angle + forme + vitesse (défaut).")
 parser.add_argument("--no-display", action="store_true", help="N'ouvre pas de fenêtre (traitement seul).")
 args = parser.parse_args()
 
@@ -59,23 +62,6 @@ def log_fall(source):
         writer = csv.writer(f)
         writer.writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"FALL DETECTED ({source})"])
 
-# ─── Calcul de l'angle du torse ─────────────────────────────────────────────
-def compute_torso_angle(landmarks):
-    # Milieu des épaules
-    shoulder_x = (landmarks[11].x + landmarks[12].x) / 2
-    shoulder_y = (landmarks[11].y + landmarks[12].y) / 2
-    # Milieu des hanches
-    hip_x = (landmarks[23].x + landmarks[24].x) / 2
-    hip_y = (landmarks[23].y + landmarks[24].y) / 2
-
-    # Vecteur torse
-    dx = hip_x - shoulder_x
-    dy = hip_y - shoulder_y
-
-    # Angle par rapport à la verticale (en degrés)
-    angle = abs(np.degrees(np.arctan2(dx, dy)))
-    return angle
-
 # ─── Dessin ─────────────────────────────────────────────────────────────────
 POSE_CONNECTIONS = [(c.start, c.end) for c in vision.PoseLandmarksConnections.POSE_LANDMARKS]
 
@@ -91,7 +77,8 @@ def draw_skeleton(frame, landmarks, color):
     hp = ((pts[23][0] + pts[24][0]) // 2, (pts[23][1] + pts[24][1]) // 2)
     cv2.line(frame, s, hp, (0, 255, 255), 4, cv2.LINE_AA)
 
-def draw_panel(frame, status, color, angle, counter, t_seconds, credit):
+def draw_panel(frame, state, color, t_seconds, credit):
+    status, angle, counter = state["status"], state["angle"], state["counter"]
     h, w, _ = frame.shape
     # Fond semi-transparent pour la lisibilité
     overlay = frame.copy()
@@ -101,8 +88,13 @@ def draw_panel(frame, status, color, angle, counter, t_seconds, credit):
     cv2.putText(frame, status, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.3, color, 3, cv2.LINE_AA)
 
     angle_txt = f"{angle:.1f} deg" if angle is not None else "--"
-    cv2.putText(frame, f"Torso angle: {angle_txt}  (threshold {FALL_THRESHOLD_ANGLE} deg)",
-                (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
+    line = f"Torso angle: {angle_txt}"
+    if args.version == "v2":
+        aspect_txt = f"{state['aspect']:.2f}" if state["aspect"] is not None else "--"
+        line += f"   Body W/H: {aspect_txt}   Hip drop: {state['drop']:.2f}"
+        if state["fast"]:
+            line += "  FAST"
+    cv2.putText(frame, line, (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(frame, f"Fall frames: {counter}/{CONFIRMATION_FRAMES}",
                 (20, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
 
@@ -115,7 +107,7 @@ def draw_panel(frame, status, color, angle, counter, t_seconds, credit):
     if t_seconds is not None:
         cv2.putText(frame, f"t = {t_seconds:5.2f} s", (w - 170, 40),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.putText(frame, "CPU-only | on-device", (w - 260, 125),
+    cv2.putText(frame, f"{args.version.upper()} | CPU-only | on-device", (w - 300, 125),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1, cv2.LINE_AA)
 
     # Cadre rouge autour de l'image quand une chute est confirmée
@@ -126,11 +118,10 @@ def draw_panel(frame, status, color, angle, counter, t_seconds, credit):
         cv2.putText(frame, credit, (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (255, 255, 255), 1, cv2.LINE_AA)
 
-# ─── Variables de détection ─────────────────────────────────────────────────
-FALL_THRESHOLD_ANGLE = 60      # degrés — au-delà = chute possible
-CONFIRMATION_FRAMES  = 15      # frames consécutives pour confirmer
-fall_counter         = 0
-fall_logged          = False
+# ─── Paramètres de détection (voir fall_logic.py) ───────────────────────────
+PARAMS = fall_logic.V1_PARAMS if args.version == "v1" else fall_logic.V2_PARAMS
+CONFIRMATION_FRAMES = PARAMS["confirm_frames"]
+fall_logged = False
 
 # ─── Source vidéo ───────────────────────────────────────────────────────────
 if args.video:
@@ -170,6 +161,8 @@ if output_path:
     else:
         raise SystemExit(f"Impossible de créer la vidéo de sortie : {output_path}")
 
+fall_detector = fall_logic.FallDetector(args.version, fps, out_w / out_h)
+
 print(f"Source : {source_name} ({src_w}x{src_h} @ {fps:.0f} fps, crop={crop})")
 print("Démarrage... Appuie sur Q pour quitter.")
 
@@ -203,47 +196,31 @@ while cap.isOpened():
     mp_image  = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
     result    = detector.detect_for_video(mp_image, ts_ms)
 
-    angle = None
+    landmarks = result.pose_landmarks[0] if result.pose_landmarks else None
+    lm = [(p.x, p.y, p.visibility) for p in landmarks] if landmarks else None
+    state = fall_detector.update(lm, ts_ms / 1000)
 
-    if result.pose_landmarks:
-        landmarks = result.pose_landmarks[0]
-
-        # Calcul de l'angle du torse
-        angle = compute_torso_angle(landmarks)
-
-        if angle > FALL_THRESHOLD_ANGLE:
-            fall_counter += 1
-        else:
-            fall_counter = 0
-            fall_logged  = False
-
-        # Confirmation après N frames consécutives
-        if fall_counter >= CONFIRMATION_FRAMES:
-            status = "FALL DETECTED"
-            color  = (0, 0, 255)
-            if not fall_logged:
-                where = f"{source_name} @ {t_seconds:.2f}s" if t_seconds is not None else source_name
-                log_fall(where)
-                print(f"Chute détectée : {where}")
-                fall_logged = True
-        elif fall_counter > 0:
-            status = "Possible fall..."
-            color  = (0, 165, 255)
-        else:
-            status = "Standing"
-            color  = (0, 255, 0)
-
-        draw_skeleton(frame, landmarks, color)
-    elif fall_logged:
-        # Personne au sol partiellement hors champ : on garde l'alerte active
-        status = "FALL DETECTED"
-        color  = (0, 0, 255)
+    if state["fall"]:
+        color = (0, 0, 255)
+        if not fall_logged:
+            where = f"{source_name} @ {t_seconds:.2f}s" if t_seconds is not None else source_name
+            log_fall(where)
+            print(f"Chute détectée : {where}")
+            fall_logged = True
     else:
-        status = "No person detected"
-        color  = (128, 128, 128)
+        fall_logged = False
+        if state["counter"] > 0:
+            color = (0, 165, 255)
+        elif landmarks is None:
+            color = (128, 128, 128)
+        else:
+            color = (0, 255, 0)
+
+    if landmarks is not None:
+        draw_skeleton(frame, landmarks, color)
 
     # ─── Affichage ──────────────────────────────────────────────────────────
-    draw_panel(frame, status, color, angle, fall_counter, t_seconds, args.credit)
+    draw_panel(frame, state, color, t_seconds, args.credit)
 
     if writer is not None:
         writer.write(frame)
