@@ -1,7 +1,11 @@
 # Fall Detection System — Privacy-Preserving Edge AI
 
 A real-time fall detection prototype for elderly people in smart homes, running entirely on-device (CPU-only) with no cloud dependency and no external data transmission.
-![Demo](assets/demo.png)
+
+![Demo: a person walks, falls, and the V2 detector raises FALL DETECTED](assets/demo.gif)
+
+_Demo video: [UR Fall Detection Dataset](https://fenix.ur.edu.pl/~mkepski/ds/uf.html) (Kwolek & Kepski, 2014), CC BY-NC-SA 4.0. The annotated GIF is shared under the same license; the code is MIT._
+
 Built as a proof-of-concept for research on **privacy-preserving edge inference** using lightweight pose estimation.
 
 ---
