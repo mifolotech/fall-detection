@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Real-time Fall Detection — Edge AI in your browser</title>
+  <meta name="description" content="Fall detection with MediaPipe Pose, running 100% in your browser. Your video never leaves your device.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>🧓 Real-time Fall Detection</h1>
+    <p class="tagline">Privacy-preserving Edge AI — <strong>runs 100% in your browser</strong>. Your video never leaves your device.</p>
+  </header>
+
+  <section class="controls">
+    <div class="group">
+      <span class="label">1. Choose a video</span>
+      <div class="buttons" id="examples">
+        <button data-src="examples/fall-05-cam0.mp4">Walk, then fall</button>
+        <button data-src="examples/fall-02-cam0.mp4">Fall from a chair</button>
+        <button data-src="examples/adl-01-cam0.mp4">Normal activity</button>
+        <button data-src="examples/fall-01-cam0.mp4">Leaves the frame while falling</button>
+      </div>
+      <div class="buttons">
+        <label class="button-like">📁 Upload your video<input type="file" id="upload" accept="video/*" hidden></label>
+        <button id="webcam">📷 Live webcam</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">2. Detector version</span>
+      <div class="buttons" id="versions">
+        <label><input type="radio" name="version" value="v2" checked> V2 — angle + body shape + fall speed</label>
+        <label><input type="radio" name="version" value="v1"> V1 — torso angle only (baseline)</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="stage">
+    <div class="screen">
+      <video id="video" playsinline muted preload="auto" crossorigin="anonymous"></video>
+      <canvas id="canvas" width="640" height="480"></canvas>
+    </div>
+    <div id="status" class="status">Loading the pose model…</div>
+    <div class="buttons" id="player" hidden>
+      <button id="play">▶ Play</button>
+      <button id="stop" hidden>■ Stop webcam</button>
+    </div>
+    <div id="report" class="report" hidden></div>
+  </section>
+
+  <section class="info">
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>MediaPipe Pose</strong> (a pre-trained deep learning model, run here with WebAssembly on your CPU) finds 33 body keypoints in each frame.</li>
+      <li>Hand-written rules decide whether a fall happens:
+        <ul>
+          <li><strong>V1:</strong> torso angle &gt; 60° for 15 consecutive frames.</li>
+          <li><strong>V2:</strong> lying posture (torso angle, or a body wider than tall) counted only right after a <em>sudden</em> motion (fast hip drop or torso tilt), plus tracking loss right after a sudden motion.</li>
+        </ul>
+      </li>
+    </ol>
+    <p>For a recorded video, every frame is analysed first, then the annotated result is played back. The rules are the same as in the
+      <a href="https://github.com/mifolotech/fall-detection" target="_blank" rel="noopener">Python project</a>
+      (checked to give identical decisions on the 70 test videos).</p>
+
+    <h2>Honest results</h2>
+    <p>UR Fall Detection Dataset — 30 falls and 40 daily activities — blind 2-fold cross-validation (Python version):</p>
+    <table>
+      <tr><th></th><th>V1</th><th>V2</th></tr>
+      <tr><td>Falls detected</td><td>18/30 (60%)</td><td><strong>21/30 (70%)</strong></td></tr>
+      <tr><td>False alarms</td><td>15/40</td><td>16/40</td></tr>
+      <tr><td>F1-score</td><td>57.1%</td><td><strong>62.7%</strong></td></tr>
+    </table>
+    <p><strong>Known limits:</strong> false alarms on bending, crouching or lying down on a bed; falls along the camera axis can look "upright" in a 2D image.
+      Works best with the <strong>whole body visible</strong>, filmed from the front or the side (not from the ceiling).</p>
+
+    <h2>Privacy</h2>
+    <p>The page downloads the MediaPipe library and the pose model once; after that, all processing happens on your device.
+      Your video or webcam images are never uploaded or stored.</p>
+
+    <h2>Credits</h2>
+    <p>Example videos: <a href="https://fenix.ur.edu.pl/~mkepski/ds/uf.html" target="_blank" rel="noopener">UR Fall Detection Dataset</a> —
+      B. Kwolek, M. Kepski, <em>Human fall detection on embedded platform using depth maps and wireless accelerometer</em>,
+      Computer Methods and Programs in Biomedicine, 2014 — CC BY-NC-SA 4.0 (non-commercial use).
+      Code: MIT — <a href="https://github.com/mifolotech/fall-detection" target="_blank" rel="noopener">github.com/mifolotech/fall-detection</a>.</p>
+    <p class="author">Built by Mifolo YEO, Côte d'Ivoire 🇨🇮</p>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

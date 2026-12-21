@@ -2,6 +2,8 @@
 
 A real-time fall detection prototype for elderly people in smart homes, running entirely on-device (CPU-only) with no cloud dependency and no external data transmission.
 
+### 👉 [Try the live demo](https://huggingface.co/spaces/mifolotech/fall-detection) — runs 100% in your browser, your video never leaves your device
+
 ![Demo: a person walks, falls, and the V2 detector raises FALL DETECTED](assets/demo.gif)
 
 _Demo video: [UR Fall Detection Dataset](https://fenix.ur.edu.pl/~mkepski/ds/uf.html) (Kwolek & Kepski, 2014), CC BY-NC-SA 4.0. The annotated GIF is shared under the same license; the code is MIT._
@@ -86,6 +88,21 @@ Useful options: `--version {v1,v2}` (default `v2`), `--output file.mp4`, `--no-d
 - **Orange — Possible fall:** lying posture detected, confirmation in progress
 - **Red — FALL DETECTED:** lying posture for 15 consecutive frames
 - Press **Q** to quit
+
+---
+
+## Live Demo (Hugging Face Space)
+
+[huggingface.co/spaces/mifolotech/fall-detection](https://huggingface.co/spaces/mifolotech/fall-detection): pick an example, upload a video, or use your webcam, and compare V1 and V2.
+
+Everything runs **in the visitor's browser** with MediaPipe Tasks Vision (WebAssembly, CPU): no server-side processing, no upload. The rules are a JavaScript port of `fall_logic.py` (`space_static/fall_logic.js`), checked to give identical decisions on the 70 test videos.
+
+```bash
+python space_static/publish.py --serve    # test locally at http://localhost:8000
+python space_static/publish.py --upload   # publish (after `hf auth login`)
+```
+
+When the rules in `fall_logic.py` change, apply the same change to `space_static/fall_logic.js`.
 
 ---
 

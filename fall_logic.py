@@ -18,7 +18,7 @@ import numpy as np
 
 L_SHOULDER, R_SHOULDER, L_HIP, R_HIP = 11, 12, 23, 24
 
-V1_PARAMS = dict(angle_threshold=60.0, confirm_frames=15)
+V1_PARAMS = dict(angle_threshold=60.0, confirm_frames=15, recovery_frames=15)
 
 # Valeurs choisies par tune.py sur les 70 vidéos du UR Fall Detection Dataset.
 # Score honnête (validation croisée, vidéos testées à l'aveugle) : voir README.
@@ -33,6 +33,7 @@ V2_PARAMS = dict(
     memory_s=1.5,           # délai max entre le mouvement brusque et la position couchée
     lost_max_frames=30,     # images sans personne comptées pendant une chute en cours
     lost_after_motion=True,   # disparition juste après un mouvement brusque = chute en cours
+    recovery_frames=15,     # une alerte confirmée reste active jusqu'à 15 images debout de suite
 )
 
 
@@ -66,6 +67,7 @@ class FallDetector:
         self.history = deque()          # (t, angle, hip_y, body_h)
         self.counter = 0
         self.lost = 0
+        self.upright = 0                # images consécutives hors position couchée
         self.last_motion_t = -1e9
         self.fall_confirmed = False
         self.t = 0.0
@@ -84,9 +86,10 @@ class FallDetector:
             angle = torso_angle(lm)
             if angle > self.p["angle_threshold"]:
                 self.counter += 1
+                self.upright = 0
             else:
                 self.counter = 0
-                self.fall_confirmed = False
+                self._recover()
             if self.counter >= self.p["confirm_frames"]:
                 self.fall_confirmed = True
         return self._state(lm, angle=angle)
@@ -127,14 +130,23 @@ class FallDetector:
         lying = (p["angle_threshold"] < angle < p["angle_max"]) or aspect > p["aspect_threshold"]
         recent_motion = self.t - self.last_motion_t <= p["memory_s"]
 
-        if lying and (self.counter > 0 or recent_motion):
-            self.counter += 1
-        elif not lying:
+        if lying:
+            self.upright = 0
+            if self.counter > 0 or recent_motion:
+                self.counter += 1
+        else:
             self.counter = 0
-            self.fall_confirmed = False
+            self._recover()
         if self.counter >= p["confirm_frames"]:
             self.fall_confirmed = True
         return self._state(lm, angle=angle, aspect=aspect, drop=drop, rise=rise, fast=fast, lying=lying)
+
+    def _recover(self):
+        """Une image hors position couchée : l'alerte s'éteint seulement après
+        recovery_frames images de suite (évite qu'une image mal détectée l'annule)."""
+        self.upright += 1
+        if self.upright >= self.p["recovery_frames"]:
+            self.fall_confirmed = False
 
     def _state(self, lm, **extra):
         if self.fall_confirmed:
